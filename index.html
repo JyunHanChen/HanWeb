@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧節拍器</title>
+    <!-- 引入 Tailwind CSS 以實現快速且現代化的樣式設計 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts 的 Inter 字體 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 引入 Tone.js 用於精確的音訊排程和合成 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <style>
+        /* 自定義樣式以增強科技感 */
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent; /* 移除行動裝置上的點擊高亮效果 */
+        }
+
+        /* 自定義滑桿樣式 */
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        input[type=range]:focus {
+            outline: none;
+        }
+
+        /* Chrome, Safari, Opera, Edge */
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 8px;
+            background: #1e293b; /* slate-800 */
+            border-radius: 4px;
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -8px; /* 使其垂直居中 */
+            background-color: #22d3ee; /* cyan-400 */
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            border: 2px solid #083344; /* cyan-950 */
+            box-shadow: 0 0 10px #22d3ee;
+        }
+
+        /* Firefox */
+        input[type=range]::-moz-range-track {
+            height: 8px;
+            background: #1e293b;
+            border-radius: 4px;
+        }
+
+        input[type=range]::-moz-range-thumb {
+            background-color: #22d3ee;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            border: 2px solid #083344;
+            box-shadow: 0 0 10px #22d3ee;
+        }
+
+        /* 數字輸入框隱藏預設箭頭 */
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        
+        /* 視覺反饋的動畫效果 */
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 20px rgba(34, 211, 238, 0.4); }
+            50% { transform: scale(1.02); box-shadow: 0 0 35px rgba(34, 211, 238, 0.7); }
+            100% { transform: scale(1); box-shadow: 0 0 20px rgba(34, 211, 238, 0.4); }
+        }
+        .beat-pulse {
+            animation: pulse 0.1s ease-out;
+        }
+
+        @keyframes trace {
+            from { transform: scale(0.1); opacity: 1; }
+            to { transform: scale(1.5); opacity: 0; }
+        }
+        .beat-trace {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            margin-left: -50px;
+            margin-top: -50px;
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            border: 2px solid #22d3ee;
+            animation: trace 0.5s ease-out forwards;
+        }
+
+        /* 腳印亮起效果 */
+        .foot-active {
+            color: #22d3ee; /* cyan-400 */
+            filter: drop-shadow(0 0 10px #22d3ee);
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-200 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-sm mx-auto bg-slate-950/50 rounded-2xl p-6 md:p-8 border border-cyan-400/20 shadow-2xl shadow-cyan-500/10">
+        
+        <header class="text-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-cyan-400 tracking-wider">智慧節拍器</h1>
+            <p class="text-slate-400 text-sm mt-1">精準掌握您的節奏</p>
+        </header>
+
+        <main>
+            <!-- BPM 顯示器與視覺效果容器 -->
+            <div id="bpm-display-wrapper" class="relative bg-slate-900 rounded-xl p-6 text-center mb-6 transition-all duration-100 border border-transparent overflow-hidden h-48 flex items-center justify-center">
+                <!-- 鐘擺視覺效果 -->
+                <div id="pendulum-visualizer" class="hidden absolute bottom-0 w-full h-full flex justify-center items-end">
+                    <div id="pendulum-arm" class="w-1 h-3/4 bg-cyan-400 rounded-full relative" style="transform-origin: bottom center; transition: transform 0.5s cubic-bezier(0.45, 0, 0.55, 1);">
+                        
+                    </div>
+                </div>
+                <!-- 光點視覺效果容器 -->
+                <div id="trace-visualizer" class="absolute inset-0"></div>
+                <!-- 腳印視覺效果 -->
+                <div id="footprints-visualizer" class="hidden absolute w-full h-full flex justify-center items-center gap-6">
+                    <!-- Left Foot -->
+                    <svg id="left-foot" class="w-16 h-16 text-slate-700 transition-all duration-150" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 15a4 4 0 100 8a4 4 0 000-8zm0-13a5 6 0 100 12a5 6 0 000-12z"/>
+                    </svg>
+                    <!-- Right Foot -->
+                    <svg id="right-foot" class="w-16 h-16 text-slate-700 transition-all duration-150" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 15a4 4 0 100 8a4 4 0 000-8zm0-13a5 6 0 100 12a5 6 0 000-12z"/>
+                    </svg>
+                </div>
+
+                <span class="text-7xl md:text-8xl font-black text-white tracking-tighter z-10" id="bpm-display">120</span>
+                <span class="absolute bottom-4 right-5 text-lg font-medium text-slate-400 z-10">BPM</span>
+            </div>
+
+            <!-- BPM 控制器 -->
+            <div class="space-y-4 mb-6">
+                <div class="flex items-center justify-between space-x-4">
+                    <button id="bpm-minus-btn" class="w-12 h-12 bg-slate-800 rounded-full text-2xl font-bold text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">-</button>
+                    <input type="range" id="bpm-slider" min="30" max="240" value="120" class="w-full">
+                    <button id="bpm-plus-btn" class="w-12 h-12 bg-slate-800 rounded-full text-2xl font-bold text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">+</button>
+                </div>
+            </div>
+
+            <!-- 視覺效果選擇器 -->
+            <div class="mb-6">
+                <label class="text-sm font-medium text-slate-400 block text-center mb-3">視覺效果</label>
+                <div id="visualizer-selector" class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-800 p-1 rounded-lg">
+                    <button data-style="pulse" class="px-2 py-2 text-sm font-semibold rounded-md transition-colors bg-cyan-500 text-slate-900">閃爍</button>
+                    <button data-style="pendulum" class="px-2 py-2 text-sm font-semibold rounded-md transition-colors text-slate-300 hover:bg-slate-700">鐘擺</button>
+                    <button data-style="trace" class="px-2 py-2 text-sm font-semibold rounded-md transition-colors text-slate-300 hover:bg-slate-700">光點</button>
+                    <button data-style="footprints" class="px-2 py-2 text-sm font-semibold rounded-md transition-colors text-slate-300 hover:bg-slate-700">腳印</button>
+                </div>
+            </div>
+
+            <!-- 倒數計時器 -->
+            <div class="bg-slate-900/70 rounded-lg p-4 mb-6">
+                <label class="text-sm font-medium text-slate-400 block text-center mb-3">倒數計時 (選填)</label>
+                <div class="flex items-stretch justify-center gap-2">
+                    <!-- 分鐘控制 -->
+                    <div class="flex items-center gap-1">
+                        <button id="min-minus-btn" class="w-8 h-full bg-slate-800 rounded-md text-lg text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">-</button>
+                        <input type="number" id="minutes-input" placeholder="分" min="0" max="59" class="w-16 bg-slate-800 text-center text-xl p-2 rounded-md focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                        <button id="min-plus-btn" class="w-8 h-full bg-slate-800 rounded-md text-lg text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">+</button>
+                    </div>
+                    <span class="text-xl text-slate-500 flex items-center">:</span>
+                    <!-- 秒鐘控制 -->
+                    <div class="flex items-center gap-1">
+                        <button id="sec-minus-btn" class="w-8 h-full bg-slate-800 rounded-md text-lg text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">-</button>
+                        <input type="number" id="seconds-input" placeholder="秒" min="0" max="59" class="w-16 bg-slate-800 text-center text-xl p-2 rounded-md focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                        <button id="sec-plus-btn" class="w-8 h-full bg-slate-800 rounded-md text-lg text-cyan-400 hover:bg-slate-700 active:scale-95 transition-all">+</button>
+                    </div>
+                </div>
+                <div id="timer-display" class="text-center text-2xl font-mono mt-3 text-cyan-400 h-8"></div>
+            </div>
+            
+            <!-- 主要控制按鈕 -->
+            <button id="start-stop-btn" class="w-full bg-cyan-500 text-slate-900 font-bold text-xl py-4 rounded-lg hover:bg-cyan-400 active:scale-95 transition-all shadow-lg shadow-cyan-500/30">
+                啟動
+            </button>
+        </main>
+        
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM 元素獲取
+            const bpmDisplay = document.getElementById('bpm-display');
+            const bpmSlider = document.getElementById('bpm-slider');
+            const bpmMinusBtn = document.getElementById('bpm-minus-btn');
+            const bpmPlusBtn = document.getElementById('bpm-plus-btn');
+            const startStopBtn = document.getElementById('start-stop-btn');
+            const minutesInput = document.getElementById('minutes-input');
+            const secondsInput = document.getElementById('seconds-input');
+            const timerDisplay = document.getElementById('timer-display');
+            const bpmDisplayWrapper = document.getElementById('bpm-display-wrapper');
+            const minMinusBtn = document.getElementById('min-minus-btn');
+            const minPlusBtn = document.getElementById('min-plus-btn');
+            const secMinusBtn = document.getElementById('sec-minus-btn');
+            const secPlusBtn = document.getElementById('sec-plus-btn');
+            const visualizerSelector = document.getElementById('visualizer-selector');
+            const pendulumVisualizer = document.getElementById('pendulum-visualizer');
+            const pendulumArm = document.getElementById('pendulum-arm');
+            const traceVisualizer = document.getElementById('trace-visualizer');
+            const footprintsVisualizer = document.getElementById('footprints-visualizer');
+            const leftFoot = document.getElementById('left-foot');
+            const rightFoot = document.getElementById('right-foot');
+
+
+            // 狀態變數
+            let bpm = 120;
+            let isPlaying = false;
+            let countdownInterval = null;
+            let totalSeconds = 0;
+            let isAudioReady = false;
+            let activeVisualizer = 'pulse';
+            let beatDirection = 1; // 用於鐘擺和腳印
+
+            // 音訊合成器
+            let synth;
+
+            // 初始化音訊上下文
+            async function initAudio() {
+                if (isAudioReady) return;
+                await Tone.start();
+                synth = new Tone.MembraneSynth().toDestination();
+                isAudioReady = true;
+            }
+            
+            // 更新 BPM 顯示
+            function updateBPM(newValue) {
+                bpm = Math.max(30, Math.min(240, newValue));
+                bpmDisplay.textContent = bpm;
+                bpmSlider.value = bpm;
+                if (isPlaying) {
+                    Tone.Transport.bpm.value = bpm;
+                    pendulumArm.style.transitionDuration = `${60 / bpm}s`;
+                }
+            }
+
+            // 觸發視覺效果
+            function triggerVisualBeat() {
+                switch(activeVisualizer) {
+                    case 'pulse':
+                        bpmDisplayWrapper.classList.add('beat-pulse');
+                        bpmDisplayWrapper.style.borderColor = '#22d3ee';
+                        break;
+                    case 'pendulum':
+                        const rotation = 35 * beatDirection;
+                        pendulumArm.style.transform = `rotate(${rotation}deg)`;
+                        beatDirection *= -1;
+                        break;
+                    case 'trace':
+                        const traceEl = document.createElement('div');
+                        traceEl.classList.add('beat-trace');
+                        traceVisualizer.appendChild(traceEl);
+                        traceEl.addEventListener('animationend', () => traceEl.remove());
+                        break;
+                    case 'footprints':
+                        if (beatDirection === 1) {
+                            leftFoot.classList.add('foot-active');
+                            rightFoot.classList.remove('foot-active');
+                        } else {
+                            rightFoot.classList.add('foot-active');
+                            leftFoot.classList.remove('foot-active');
+                        }
+                        beatDirection *= -1;
+                        break;
+                }
+            }
+
+            // 節拍循環
+            const loop = new Tone.Loop(time => {
+                synth.triggerAttackRelease("C1", "8n", time);
+                requestAnimationFrame(triggerVisualBeat);
+            }, "4n");
+            
+            bpmDisplayWrapper.addEventListener('animationend', () => {
+                bpmDisplayWrapper.classList.remove('beat-pulse');
+                bpmDisplayWrapper.style.borderColor = 'transparent';
+            });
+
+            // 開始節拍器
+            function startMetronome() {
+                if(totalSeconds > 0) startCountdown();
+                
+                beatDirection = 1; // 每次開始都重置方向
+                if (activeVisualizer === 'pendulum') {
+                    pendulumArm.style.transitionDuration = `${60 / bpm}s`;
+                    setTimeout(() => pendulumArm.style.transform = 'rotate(35deg)', 10);
+                } else if (activeVisualizer === 'footprints') {
+                    // 讓第一拍亮起左腳
+                    leftFoot.classList.add('foot-active');
+                    rightFoot.classList.remove('foot-active');
+                }
+
+
+                Tone.Transport.bpm.value = bpm;
+                Tone.Transport.start();
+                loop.start(0);
+                isPlaying = true;
+                startStopBtn.textContent = '停止';
+                startStopBtn.classList.remove('bg-cyan-500', 'hover:bg-cyan-400', 'shadow-cyan-500/30');
+                startStopBtn.classList.add('bg-red-500', 'hover:bg-red-400', 'shadow-red-500/30');
+                [bpmSlider, minutesInput, secondsInput, minMinusBtn, minPlusBtn, secMinusBtn, secPlusBtn, ...visualizerSelector.children].forEach(el => el.disabled = true);
+            }
+
+            // 停止節拍器
+            function stopMetronome() {
+                Tone.Transport.stop();
+                loop.stop();
+                stopCountdown();
+                isPlaying = false;
+                startStopBtn.textContent = '啟動';
+                startStopBtn.classList.remove('bg-red-500', 'hover:bg-red-400', 'shadow-red-500/30');
+                startStopBtn.classList.add('bg-cyan-500', 'hover:bg-cyan-400', 'shadow-cyan-500/30');
+                [bpmSlider, minutesInput, secondsInput, minMinusBtn, minPlusBtn, secMinusBtn, secPlusBtn, ...visualizerSelector.children].forEach(el => el.disabled = false);
+                
+                // 重設視覺效果
+                pendulumArm.style.transitionDuration = '0.3s';
+                pendulumArm.style.transform = 'rotate(0deg)';
+                traceVisualizer.innerHTML = '';
+                leftFoot.classList.remove('foot-active');
+                rightFoot.classList.remove('foot-active');
+            }
+            
+            function startCountdown() {
+                let remaining = totalSeconds;
+                countdownInterval = setInterval(() => {
+                    remaining--;
+                    const minutes = Math.floor(remaining / 60).toString().padStart(2, '0');
+                    const seconds = (remaining % 60).toString().padStart(2, '0');
+                    timerDisplay.textContent = `${minutes}:${seconds}`;
+                    if (remaining <= 0) stopMetronome();
+                }, 1000);
+            }
+
+            function stopCountdown() {
+                clearInterval(countdownInterval);
+                timerDisplay.textContent = '';
+            }
+
+            // 更新時間輸入
+            function adjustTime(inputEl, amount) {
+                let currentValue = parseInt(inputEl.value, 10) || 0;
+                let newValue = currentValue + amount;
+                if (newValue > 59) newValue = 59;
+                if (newValue < 0) newValue = 0;
+                inputEl.value = newValue;
+            }
+
+            // 設定視覺效果
+            function setVisualizer(style) {
+                activeVisualizer = style;
+                pendulumVisualizer.classList.toggle('hidden', style !== 'pendulum');
+                footprintsVisualizer.classList.toggle('hidden', style !== 'footprints');
+                
+                const hideBpm = style === 'pendulum' || style === 'footprints';
+                bpmDisplay.classList.toggle('opacity-0', hideBpm);
+                bpmDisplay.classList.toggle('opacity-100', !hideBpm);
+
+
+                Array.from(visualizerSelector.children).forEach(button => {
+                    if (button.dataset.style === style) {
+                        button.classList.add('bg-cyan-500', 'text-slate-900');
+                        button.classList.remove('text-slate-300', 'hover:bg-slate-700');
+                    } else {
+                        button.classList.remove('bg-cyan-500', 'text-slate-900');
+                        button.classList.add('text-slate-300', 'hover:bg-slate-700');
+                    }
+                });
+            }
+
+            // 事件監聽器
+            bpmSlider.addEventListener('input', e => updateBPM(parseInt(e.target.value, 10)));
+            bpmMinusBtn.addEventListener('click', () => updateBPM(bpm - 1));
+            bpmPlusBtn.addEventListener('click', () => updateBPM(bpm + 1));
+            minMinusBtn.addEventListener('click', () => adjustTime(minutesInput, -1));
+            minPlusBtn.addEventListener('click', () => adjustTime(minutesInput, 1));
+            secMinusBtn.addEventListener('click', () => adjustTime(secondsInput, -1));
+            secPlusBtn.addEventListener('click', () => adjustTime(secondsInput, 1));
+            visualizerSelector.addEventListener('click', e => {
+                if (e.target.tagName === 'BUTTON') {
+                    setVisualizer(e.target.dataset.style);
+                }
+            });
+
+            startStopBtn.addEventListener('click', async () => {
+                await initAudio();
+                
+                if (isPlaying) {
+                    stopMetronome();
+                } else {
+                    const minutes = parseInt(minutesInput.value, 10) || 0;
+                    const seconds = parseInt(secondsInput.value, 10) || 0;
+                    totalSeconds = (minutes * 60) + seconds;
+                    
+                    if (totalSeconds > 0) {
+                        const displayM = minutes.toString().padStart(2, '0');
+                        const displayS = seconds.toString().padStart(2, '0');
+                        timerDisplay.textContent = `${displayM}:${displayS}`;
+                    } else {
+                        timerDisplay.textContent = '';
+                    }
+
+                    startMetronome();
+                }
+            });
+
+            [minutesInput, secondsInput].forEach(input => {
+                input.addEventListener('input', e => {
+                    if (parseInt(e.target.value, 10) > 59) e.target.value = 59;
+                    if (parseInt(e.target.value, 10) < 0) e.target.value = 0;
+                });
+            });
+
+            // 初始設定
+            updateBPM(120);
+            setVisualizer('pulse');
+        });
+    </script>
+</body>
+</html>
+
+
+
